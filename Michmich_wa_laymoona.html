@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Michmich wa Laymoona : Le Jeu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Bangers&family=Montserrat:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Montserrat', sans-serif;
+            background-color: #1a1a1a;
+            color: white;
+            overflow: hidden; /* Empêche le scroll sur mobile */
+            touch-action: none; /* Améliore les contrôles tactiles */
+        }
+
+        h1, .hip-hop-font {
+            font-family: 'Bangers', cursive;
+            letter-spacing: 2px;
+        }
+
+        #gameCanvas {
+            background: linear-gradient(to bottom, #2d3748, #1a202c);
+            border: 4px solid #ecc94b; /* Bordure dorée */
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            display: block;
+            margin: 0 auto;
+        }
+
+        /* Animations pour les UI */
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-center relative">
+
+    <!-- En-tête du jeu -->
+    <div class="absolute top-4 left-0 w-full text-center z-10 pointer-events-none">
+        <h1 class="text-4xl md:text-5xl text-yellow-400 drop-shadow-lg">Michmich <span class="text-white text-2xl">wa</span> Laymoona</h1>
+        <p class="text-xl font-bold mt-1">Score: <span id="scoreDisplay" class="text-green-400">0</span></p>
+    </div>
+
+    <!-- Conteneur du Canvas -->
+    <div class="relative w-full max-w-md h-[80vh] flex items-center justify-center px-4 mt-16">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Écran d'accueil -->
+        <div id="startScreen" class="absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-80 rounded-lg m-4 z-20 transition-opacity duration-300">
+            <div class="text-center p-6 bg-gray-800 border-2 border-yellow-400 rounded-xl shadow-2xl">
+                <h2 class="hip-hop-font text-3xl text-yellow-400 mb-4">Zeste de Survie</h2>
+                <p class="mb-4 text-sm">Control the hip-hop duo<br>dodge<span class="text-red-400 font-bold">Mixers</span>and grab the <span class="text-yellow-400 font-bold">gold records</span>.</p>
+                <div class="flex justify-center gap-4 mb-6 text-sm text-gray-300">
+                    <div class="flex flex-col items-center">
+                        <span class="text-2xl">⬅️ ➡️</span>
+                        <span>Arrows</span>
+                    </div>
+                    <div class="flex flex-col items-center">
+                        <span class="text-2xl">👆</span>
+                        <span>touch (L/R)</span>
+                    </div>
+                </div>
+                <button id="startBtn" class="pulse bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-3 px-8 rounded-full text-xl transition-colors">
+                    Play gng
+                </button>
+            </div>
+        </div>
+
+        <!-- Écran de Game Over -->
+        <div id="gameOverScreen" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-90 rounded-lg m-4 z-20">
+            <div class="text-center p-6 bg-red-900 border-2 border-red-500 rounded-xl shadow-2xl">
+                <h2 class="hip-hop-font text-4xl text-white mb-2">ouch! hurry!</h2>
+                <p class="text-xl mb-4 text-yellow-300">final score : <span id="finalScore" class="font-bold text-2xl">0</span></p>
+                <p class="mb-6 text-sm text-gray-200">The world of rap is ruthless...</p>
+                <button id="restartBtn" class="bg-white hover:bg-gray-200 text-red-900 font-bold py-3 px-8 rounded-full text-xl transition-colors">
+                    Replay
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Instructions mobiles en bas -->
+    <div class="absolute bottom-4 text-gray-400 text-xs md:hidden">
+        Tap the left or right side of the screen to move
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const finalScore = document.getElementById('finalScore');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startBtn = document.getElementById('startBtn');
+        const restartBtn = document.getElementById('restartBtn');
+
+        // Dimensions du jeu
+        let GAME_WIDTH = 0;
+        let GAME_HEIGHT = 0;
+
+        // Variables du jeu
+        let score = 0;
+        let gameFrame = 0;
+        let isPlaying = false;
+        let animationId;
+        let difficultyMultiplier = 1;
+
+        // Le Duo (Le Joueur)
+        const player = {
+            x: 0,
+            y: 0,
+            width: 80, // Largeur totale des deux fruits
+            height: 40,
+            speed: 0,
+            maxSpeed: 8,
+            friction: 0.8,
+            colorM: '#ff7b54', // Abricot
+            colorL: '#ffa500'  // Orange
+        };
+
+        // Tableaux pour les entités
+        let enemies = [];
+        let collectibles = [];
+
+        // Gestion des contrôles
+        const keys = {
+            ArrowLeft: false,
+            ArrowRight: false
+        };
+
+        // Redimensionnement du canvas pour s'adapter à l'écran
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            // On s'assure de garder un ratio sympa (ex: 3:4 ou 9:16)
+            canvas.width = Math.min(container.clientWidth - 32, 400); // 32 = px-4 padding
+            canvas.height = container.clientHeight - 32;
+            
+            GAME_WIDTH = canvas.width;
+            GAME_HEIGHT = canvas.height;
+
+            // Placer le joueur en bas au centre si le jeu n'est pas en cours
+            if (!isPlaying) {
+                player.x = GAME_WIDTH / 2 - player.width / 2;
+                player.y = GAME_HEIGHT - player.height - 20;
+            } else {
+                // Ajuster la position Y dynamiquement
+                player.y = GAME_HEIGHT - player.height - 20;
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // -- DESSIN DES ELEMENTS --
+
+        function drawPlayer() {
+            // Ombre portée
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.beginPath();
+            ctx.ellipse(player.x + player.width/2, player.y + player.height, player.width/2, 10, 0, 0, Math.PI*2);
+            ctx.fill();
+
+            // Michmich (Abricot - Gauche)
+            ctx.fillStyle = player.colorM;
+            ctx.beginPath();
+            ctx.arc(player.x + 20, player.y + 20, 20, 0, Math.PI * 2);
+            ctx.fill();
+            // Feuille Michmich
+            ctx.fillStyle = '#48bb78';
+            ctx.beginPath();
+            ctx.ellipse(player.x + 10, player.y + 5, 8, 4, Math.PI/4, 0, Math.PI*2);
+            ctx.fill();
+            // Lunettes Michmich
+            ctx.fillStyle = '#111';
+            ctx.fillRect(player.x + 5, player.y + 12, 30, 8);
+
+            // Laymoona (Orange - Droite)
+            ctx.fillStyle = player.colorL;
+            ctx.beginPath();
+            ctx.arc(player.x + 60, player.y + 20, 20, 0, Math.PI * 2);
+            ctx.fill();
+            // Texture poreuse orange (quelques points)
+            ctx.fillStyle = '#e69500';
+            ctx.fillRect(player.x + 55, player.y + 15, 2, 2);
+            ctx.fillRect(player.x + 65, player.y + 25, 2, 2);
+            ctx.fillRect(player.x + 50, player.y + 28, 2, 2);
+            // Bandana Laymoona (ligne noire)
+            ctx.fillStyle = '#111';
+            ctx.beginPath();
+            ctx.arc(player.x + 60, player.y + 20, 20, Math.PI, Math.PI*2);
+            ctx.fill();
+            // Lunettes Laymoona
+            ctx.fillStyle = '#222';
+            ctx.beginPath();
+            ctx.arc(player.x + 52, player.y + 16, 6, 0, Math.PI*2);
+            ctx.arc(player.x + 68, player.y + 16, 6, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        class Enemy {
+            constructor() {
+                this.width = 40;
+                this.height = 50;
+                this.x = Math.random() * (GAME_WIDTH - this.width);
+                this.y = -this.height;
+                this.speed = (Math.random() * 3 + 2) * difficultyMultiplier;
+                this.color = '#a0aec0'; // Gris métal
+            }
+            update() {
+                this.y += this.speed;
+            }
+            draw() {
+                // Corps du mixeur
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                // Bol en verre (bleu clair)
+                ctx.fillStyle = 'rgba(164, 202, 254, 0.7)';
+                ctx.fillRect(this.x + 5, this.y - 30, this.width - 10, 30);
+                // Lame
+                ctx.fillStyle = '#4a5568';
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width/2, this.y - 5);
+                ctx.lineTo(this.x + 10, this.y - 15);
+                ctx.lineTo(this.x + this.width - 10, this.y - 15);
+                ctx.fill();
+            }
+        }
+
+        class Collectible {
+            constructor() {
+                this.radius = 15;
+                this.x = Math.random() * (GAME_WIDTH - this.radius * 2) + this.radius;
+                this.y = -this.radius;
+                this.speed = (Math.random() * 2 + 2) * (difficultyMultiplier * 0.8);
+                this.color = '#ecc94b'; // Doré
+            }
+            update() {
+                this.y += this.speed;
+            }
+            draw() {
+                // Disque d'or
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                // Trou central
+                ctx.fillStyle = '#111';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius / 3, 0, Math.PI * 2);
+                ctx.fill();
+                // Reflet
+                ctx.strokeStyle = '#fef08a';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius - 4, 0, Math.PI / 2);
+                ctx.stroke();
+            }
+        }
+
+        // -- LOGIQUE DE JEU --
+
+        function handlePlayerMovement() {
+            if (keys.ArrowLeft) player.speed -= 1.5;
+            if (keys.ArrowRight) player.speed += 1.5;
+
+            // Appliquer la friction et la vitesse max
+            player.speed *= player.friction;
+            
+            // Limiter la vitesse max
+            if (player.speed > player.maxSpeed) player.speed = player.maxSpeed;
+            if (player.speed < -player.maxSpeed) player.speed = -player.maxSpeed;
+
+            player.x += player.speed;
+
+            // Collisions avec les murs
+            if (player.x < 0) {
+                player.x = 0;
+                player.speed = 0;
+            }
+            if (player.x + player.width > GAME_WIDTH) {
+                player.x = GAME_WIDTH - player.width;
+                player.speed = 0;
+            }
+        }
+
+        function checkCollision(rect1, rect2) {
+            return (
+                rect1.x < rect2.x + (rect2.width || rect2.radius*2) &&
+                rect1.x + rect1.width > rect2.x &&
+                rect1.y < rect2.y + (rect2.height || rect2.radius*2) &&
+                rect1.y + rect1.height > rect2.y
+            );
+        }
+
+        function spawnEntities() {
+            // Plus le score monte, plus c'est difficile (spawn rate augmente)
+            let spawnRateEnemies = Math.max(30, 60 - Math.floor(score / 5)); 
+            
+            if (gameFrame % spawnRateEnemies === 0) {
+                enemies.push(new Enemy());
+            }
+
+            if (gameFrame % 100 === 0) {
+                collectibles.push(new Collectible());
+            }
+        }
+
+        function updateEntities() {
+            // Update et Draw Enemies
+            for (let i = 0; i < enemies.length; i++) {
+                let e = enemies[i];
+                e.update();
+                e.draw();
+
+                // Hitbox simplifiée pour le joueur (on vérifie avec un rectangle global)
+                if (checkCollision(player, {x: e.x, y: e.y - 30, width: e.width, height: e.height + 30})) {
+                    gameOver();
+                }
+
+                // Supprimer si hors écran
+                if (e.y > GAME_HEIGHT) {
+                    enemies.splice(i, 1);
+                    i--;
+                }
+            }
+
+            // Update et Draw Collectibles
+            for (let i = 0; i < collectibles.length; i++) {
+                let c = collectibles[i];
+                c.update();
+                c.draw();
+
+                // Hitbox
+                if (checkCollision(player, {x: c.x - c.radius, y: c.y - c.radius, width: c.radius*2, height: c.radius*2})) {
+                    score += 10;
+                    scoreDisplay.innerText = score;
+                    // Petit effet visuel pour le score possible ici
+                    collectibles.splice(i, 1);
+                    i--;
+                    
+                    // Augmenter un peu la difficulté tous les 50 points
+                    if (score % 50 === 0) {
+                        difficultyMultiplier += 0.1;
+                    }
+                } else if (c.y - c.radius > GAME_HEIGHT) {
+                    collectibles.splice(i, 1);
+                    i--;
+                }
+            }
+        }
+
+        function drawBackground() {
+            // Lignes de vitesse pour simuler le mouvement
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+            ctx.lineWidth = 2;
+            for(let i=0; i<5; i++) {
+                ctx.beginPath();
+                let x = (gameFrame * 2 + i * 100) % GAME_WIDTH;
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, GAME_HEIGHT);
+                ctx.stroke();
+            }
+        }
+
+        function gameLoop() {
+            if (!isPlaying) return;
+
+            ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+            drawBackground();
+
+            handlePlayerMovement();
+            drawPlayer();
+
+            spawnEntities();
+            updateEntities();
+
+            gameFrame++;
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // -- CONTRÔLES ET ÉVÈNEMENTS --
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft') keys.ArrowLeft = true;
+            if (e.code === 'ArrowRight') keys.ArrowRight = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowLeft') keys.ArrowLeft = false;
+            if (e.code === 'ArrowRight') keys.ArrowRight = false;
+        });
+
+        // Contrôles tactiles complets
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touchX = e.touches[0].clientX;
+            const screenMiddle = window.innerWidth / 2;
+            if (touchX < screenMiddle) {
+                keys.ArrowLeft = true;
+                keys.ArrowRight = false;
+            } else {
+                keys.ArrowRight = true;
+                keys.ArrowLeft = false;
+            }
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault(); // Empêche le défilement
+            const touchX = e.touches[0].clientX;
+            const screenMiddle = window.innerWidth / 2;
+            if (touchX < screenMiddle) {
+                keys.ArrowLeft = true;
+                keys.ArrowRight = false;
+            } else {
+                keys.ArrowRight = true;
+                keys.ArrowLeft = false;
+            }
+        });
+
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            keys.ArrowLeft = false;
+            keys.ArrowRight = false;
+        });
+
+        // -- GESTION DE L'ÉTAT DU JEU --
+
+        function initGame() {
+            resizeCanvas();
+            score = 0;
+            scoreDisplay.innerText = score;
+            gameFrame = 0;
+            difficultyMultiplier = 1;
+            enemies = [];
+            collectibles = [];
+            
+            player.x = GAME_WIDTH / 2 - player.width / 2;
+            player.speed = 0;
+            
+            keys.ArrowLeft = false;
+            keys.ArrowRight = false;
+        }
+
+        function startGame() {
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            initGame();
+            isPlaying = true;
+            gameLoop();
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            cancelAnimationFrame(animationId);
+            finalScore.innerText = score;
+            gameOverScreen.classList.remove('hidden');
+            
+            // Petit effet de tremblement sur le canvas (via CSS)
+            canvas.style.transform = 'translate(5px, 5px)';
+            setTimeout(() => canvas.style.transform = 'translate(-5px, -5px)', 50);
+            setTimeout(() => canvas.style.transform = 'translate(5px, -5px)', 100);
+            setTimeout(() => canvas.style.transform = 'translate(0, 0)', 150);
+        }
+
+        // Listeners pour les boutons
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+        // Initialisation à l'ouverture
+        resizeCanvas();
+        drawPlayer(); // Dessiner le joueur une fois sur l'écran d'accueil
+
+    </script>
+</body>
+</html>
